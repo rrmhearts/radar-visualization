@@ -2,9 +2,11 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 
 const ANTENNA_TYPES = {
   ISOTROPIC: 'Isotropic',
+  DIPOLE: 'Half-Wave Dipole',
+  HORN: 'Horn Antenna',
   PARABOLIC: 'Parabolic Reflector',
   PHASED_ARRAY: 'Phased Array',
-  YAGI: 'Yagi-Uda (Approximation)'
+  YAGI: 'Yagi-Uda'
 };
 
 const RadarSimulator = () => {
@@ -12,54 +14,59 @@ const RadarSimulator = () => {
   
   // Simulation State
   const [antennaType, setAntennaType] = useState(ANTENNA_TYPES.PARABOLIC);
-  const [aperture, setAperture] = useState(5); // Size multiplier
-  const [elements, setElements] = useState(8); // For phased array
-  const [scanAngle, setScanAngle] = useState(0); // Azimuth steering angle
+  const [aperture, setAperture] = useState(6);
+  const [elements, setElements] = useState(8);
+  const [scanAngle, setScanAngle] = useState(0);
   const [isSweeping, setIsSweeping] = useState(false);
 
   // Core Math function to calculate gain at a specific azimuth and elevation
   // Normalized to return a value between 0 and 1
   const calculateGain = useCallback((azimuthDeg, elevationDeg = 0) => {
-    // Convert to radians for math
     const theta = (azimuthDeg * Math.PI) / 180;
     const thetaScan = (scanAngle * Math.PI) / 180;
     const el = (elevationDeg * Math.PI) / 180;
-
-    // Base elevation attenuation (simulating a horizontal slice mostly)
     const elFactor = Math.cos(el);
 
-    if (antennaType === ANTENNA_TYPES.ISOTROPIC) {
-      return 1.0 * elFactor;
-    } 
+    if (antennaType === ANTENNA_TYPES.ISOTROPIC) return 1.0 * elFactor;
     
-    else if (antennaType === ANTENNA_TYPES.PARABOLIC) {
-      // Sinc function approximation for aperture antenna
+    if (antennaType === ANTENNA_TYPES.DIPOLE) {
+      const thetaNorm = theta - thetaScan;
+      const sinTheta = Math.sin(thetaNorm);
+      if (Math.abs(sinTheta) < 0.001) return 0; 
+      const gain = Math.abs(Math.cos((Math.PI / 2) * Math.cos(thetaNorm)) / sinTheta);
+      return gain * elFactor;
+    }
+
+    if (antennaType === ANTENNA_TYPES.HORN) {
+      const thetaNorm = theta - thetaScan;
+      const angle = Math.atan2(Math.sin(thetaNorm), Math.cos(thetaNorm));
+      const beamwidth = 1 / (aperture * 0.4); 
+      const gain = Math.exp(-Math.pow(angle, 2) / (2 * Math.pow(beamwidth, 2)));
+      return Math.max(gain, 0.01) * elFactor; 
+    }
+
+    if (antennaType === ANTENNA_TYPES.PARABOLIC) {
       const x = aperture * Math.PI * Math.sin(theta - thetaScan);
-      if (Math.abs(x) < 0.001) return 1.0 * elFactor; // Peak of main lobe
+      if (Math.abs(x) < 0.001) return 1.0 * elFactor;
       const gain = Math.abs(Math.sin(x) / x);
-      // Add slight noise/sidelobe floor
-      return Math.max(gain, 0.02) * elFactor;
+      return Math.max(gain, 0.01) * elFactor;
     } 
     
-    else if (antennaType === ANTENNA_TYPES.PHASED_ARRAY) {
+    if (antennaType === ANTENNA_TYPES.PHASED_ARRAY) {
       // Array factor calculation
       const d = 0.5; // Element spacing in wavelengths (standard lambda/2)
-      // Electronic phase shift required to steer to scanAngle
-      const phaseShift = -2 * Math.PI * d * Math.sin(thetaScan); 
-      
+      // Electronic phase shift required to steer to scanAngle      const phaseShift = -2 * Math.PI * d * Math.sin(thetaScan); 
       const psi = 2 * Math.PI * d * Math.sin(theta) + phaseShift;
       if (Math.abs(psi) < 0.001) return 1.0 * elFactor;
-      
       const arrayFactor = Math.abs(Math.sin((elements * psi) / 2) / (elements * Math.sin(psi / 2)));
       return arrayFactor * elFactor;
     }
 
-    else if (antennaType === ANTENNA_TYPES.YAGI) {
+    if (antennaType === ANTENNA_TYPES.YAGI) {
        // Simplified directional end-fire pattern
        const dir = Math.cos(theta - thetaScan);
-       return dir > 0 ? Math.pow(dir, aperture) * elFactor : 0;
+       return dir > 0 ? Math.pow(dir, aperture) * elFactor : 0.03 * elFactor;
     }
-
     return 0;
   }, [antennaType, aperture, elements, scanAngle]);
 
@@ -67,53 +74,58 @@ const RadarSimulator = () => {
   const drawRadar = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    
+    // Read the fixed internal resolution (1000x1000)
     const width = canvas.width;
     const height = canvas.height;
+    const ctx = canvas.getContext('2d');
+    
     const cx = width / 2;
     const cy = height / 2;
-    const maxRadius = Math.min(cx, cy) - 20;
+    const maxRadius = Math.min(cx, cy) - 60; // Padding from edge
 
-    // Clear canvas
+    // Clear and draw background
     ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#020617'; // slate-950
+    ctx.fillRect(0, 0, width, height);
 
-    // Draw Grid (Polar)
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1;
+    // Grid Rings
+    ctx.strokeStyle = '#1e293b'; // slate-800
+    ctx.lineWidth = 2;
     [0.25, 0.5, 0.75, 1.0].forEach(ring => {
       ctx.beginPath();
       ctx.arc(cx, cy, maxRadius * ring, 0, 2 * Math.PI);
       ctx.stroke();
     });
 
-    // Draw Angle Lines
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '12px Arial';
+    // Crosshairs and Angle Lines
+    ctx.strokeStyle = '#334155'; // slate-700
+    ctx.fillStyle = '#64748b'; // slate-500
+    ctx.font = '20px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (let angle = 0; angle < 360; angle += 45) {
+    
+    for (let angle = 0; angle < 360; angle += 30) {
       const rad = (angle * Math.PI) / 180;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + Math.cos(rad) * maxRadius, cy + Math.sin(rad) * maxRadius);
       ctx.stroke();
       
-      // Labels
-      const labelRadius = maxRadius + 10;
+      const labelRadius = maxRadius + 35;
       ctx.fillText(`${angle}°`, cx + Math.cos(rad) * labelRadius, cy + Math.sin(rad) * labelRadius);
     }
 
-    // Draw Radiation Pattern Lobe
+    // Radiation Lobe Plotting
     ctx.beginPath();
-    ctx.strokeStyle = '#3b82f6'; // Blue
-    ctx.fillStyle = 'rgba(59, 130, 246, 0.3)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#0ea5e9'; // sky-500
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.15)'; // transparent sky
+    ctx.lineWidth = 4;
 
     for (let deg = 0; deg <= 360; deg++) {
       const rad = (deg * Math.PI) / 180;
       const gain = calculateGain(deg, 0); // 2D slice at 0 elevation
       const r = gain * maxRadius;
-      
       const x = cx + r * Math.cos(rad);
       const y = cy + r * Math.sin(rad);
 
@@ -124,16 +136,23 @@ const RadarSimulator = () => {
     ctx.fill();
     ctx.stroke();
 
-    // Draw Scan Indicator (Gimbal / Electronic Bore sight)
+    // Boresight / Scan Indicator
     if (antennaType !== ANTENNA_TYPES.ISOTROPIC) {
       const scanRad = (scanAngle * Math.PI) / 180;
       ctx.beginPath();
-      ctx.strokeStyle = '#ef4444'; // Red
-      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = '#10b981'; // emerald-500
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 8]);
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + Math.cos(scanRad) * maxRadius, cy + Math.sin(scanRad) * maxRadius);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Glow effect at the tip of the boresight
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(scanRad) * maxRadius, cy + Math.sin(scanRad) * maxRadius, 6, 0, 2*Math.PI);
+      ctx.fillStyle = '#10b981';
+      ctx.fill();
     }
 
   }, [calculateGain, scanAngle, antennaType]);
@@ -141,19 +160,15 @@ const RadarSimulator = () => {
   // Handle Sweeping Animation
   useEffect(() => {
     let animationFrameId;
-    
     const renderLoop = () => {
-      if (isSweeping) {
-        setScanAngle(prev => (prev + 1) % 360);
-      }
+      if (isSweeping) setScanAngle(prev => (prev + 1) % 360);
       animationFrameId = requestAnimationFrame(renderLoop);
     };
-
     renderLoop();
     return () => cancelAnimationFrame(animationFrameId);
   }, [isSweeping]);
 
-  // Redraw when parameters change
+  // Re-render canvas when parameters change
   useEffect(() => {
     drawRadar();
   }, [drawRadar, scanAngle]); // Include scanAngle so it redraws during sweep
@@ -161,7 +176,7 @@ const RadarSimulator = () => {
   // CSV Export Function
   const handleDownloadCSV = () => {
     let csvContent = "data:text/csv;charset=utf-8,Azimuth(deg),Elevation(deg),Normalized Gain\n";
-    
+
     // Generate a grid of points (Azimuth 0-359, Elevation -90 to 90)
     for (let el = -90; el <= 90; el += 5) {
       for (let az = 0; az < 360; az += 5) {
@@ -169,7 +184,7 @@ const RadarSimulator = () => {
         csvContent += `${az},${el},${gain.toFixed(4)}\n`;
       }
     }
-
+    
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
@@ -179,26 +194,41 @@ const RadarSimulator = () => {
     document.body.removeChild(link);
   };
 
-  return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 p-8 font-sans">
-      <div className="max-w-6xl mx-auto">
-        
-        <header className="mb-8">
-          <h1 className="text-3xl font-bold text-blue-400">Radar Antenna Simulator</h1>
-          <p className="text-slate-400 mt-2">Interactive learning tool for radiation patterns and beam steering.</p>
-        </header>
+  const getAntennaDescription = () => {
+    switch(antennaType) {
+      case ANTENNA_TYPES.ISOTROPIC: return "A theoretical point source that radiates energy equally in all directions. Gain is constant at 1.0.";
+      case ANTENNA_TYPES.DIPOLE: return "Produces a classic 'figure-eight' pattern in the azimuth plane. It has two main lobes and zero radiation directly off the ends of the wire.";
+      case ANTENNA_TYPES.HORN: return "Commonly used as a feed horn for larger dishes. Flares out to create a highly directive beam with minimal sidelobe interference.";
+      case ANTENNA_TYPES.PARABOLIC: return "Uses a dish to focus energy. Generates a sharp 'pencil beam' but naturally produces sidelobes. Increasing aperture narrows the main beam.";
+      case ANTENNA_TYPES.PHASED_ARRAY: return "Steers the beam electronically using interference patterns from multiple elements (N). Beam width and sidelobes change rapidly as N adjusts.";
+      case ANTENNA_TYPES.YAGI: return "A directional antenna using reflectors and directors to create a single primary forward lobe.";
+      default: return "";
+    }
+  };
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+  return (
+    <div className="flex flex-row h-screen w-full bg-slate-950 text-slate-200 font-sans overflow-hidden">
+      
+      {/* LEFT PANEL: Controls & Description */}
+      <div className="w-96 flex-shrink-0 bg-slate-900 border-r border-slate-800 flex flex-col z-10 h-full overflow-y-auto">
+        
+        {/* Header */}
+        <div className="p-6 pb-4 border-b border-slate-800/50">
+          <h1 className="text-2xl font-bold text-sky-400 tracking-tight">Radar Visualizer</h1>
+          <p className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-semibold">Antenna Patterns & Physics</p>
+        </div>
+
+        {/* Controls Body */}
+        <div className="p-6 flex-1 flex flex-col gap-8">
           
-          {/* Controls Panel */}
-          <div className="bg-slate-800 p-6 rounded-lg shadow-lg space-y-6">
-            <h2 className="text-xl font-semibold border-b border-slate-700 pb-2">Controls</h2>
+          <section className="space-y-6">
+            <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest">Configuration</h2>
             
-            {/* Antenna Type Selection */}
-            <div>
-              <label className="block text-sm font-medium mb-2 text-slate-300">Antenna Type</label>
+            {/* Dropdown */}
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-slate-300">Antenna Type</label>
               <select 
-                className="w-full bg-slate-700 border border-slate-600 rounded p-2 text-white"
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-sm text-slate-200 focus:ring-2 focus:ring-sky-500 outline-none transition-shadow"
                 value={antennaType}
                 onChange={(e) => setAntennaType(e.target.value)}
               >
@@ -208,106 +238,109 @@ const RadarSimulator = () => {
               </select>
             </div>
 
-            {/* Sweep Toggle */}
-            <div className="flex items-center space-x-4">
-              <button 
-                onClick={() => setIsSweeping(!isSweeping)}
-                className={`px-4 py-2 rounded font-semibold transition-colors ${
-                  isSweeping ? 'bg-red-500 hover:bg-red-600 text-white' : 'bg-blue-500 hover:bg-blue-600 text-white'
-                }`}
-              >
-                {isSweeping ? 'Stop Sweep' : 'Start Sweep'}
-              </button>
-            </div>
-
-            {/* Azimuth / Gimbal Slider */}
-            <div>
-              <div className="flex justify-between mb-1">
-                <label className="text-sm font-medium text-slate-300">Beam Steering (Azimuth)</label>
-                <span className="text-sm text-blue-400">{scanAngle}°</span>
+            {/* Sweep Control */}
+            <div className="space-y-2">
+              <div className="flex justify-between items-center">
+                <label className="text-sm font-medium text-slate-300">Beam Azimuth</label>
+                <span className="text-sm font-mono text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded">{scanAngle}°</span>
               </div>
               <input 
                 type="range" min="0" max="359" 
                 value={scanAngle} 
                 onChange={(e) => { setScanAngle(Number(e.target.value)); setIsSweeping(false); }}
-                className="w-full"
+                className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500"
               />
-              <p className="text-xs text-slate-400 mt-1">
-                {antennaType === ANTENNA_TYPES.PHASED_ARRAY ? 'Electronic phase shifting' : 'Mechanical gimbal rotation'}
-              </p>
+              <div className="pt-2">
+                <button 
+                  onClick={() => setIsSweeping(!isSweeping)}
+                  className={`w-full py-2 rounded-lg text-sm font-bold transition-all ${
+                    isSweeping 
+                      ? 'bg-slate-800 text-rose-400 hover:bg-slate-700 border border-rose-500/30' 
+                      : 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-lg shadow-emerald-900/20'
+                  }`}
+                >
+                  {isSweeping ? 'Pause Rotation' : 'Start Auto-Sweep'}
+                </button>
+              </div>
             </div>
 
-            {/* Parameter: Aperture */}
-            {(antennaType === ANTENNA_TYPES.PARABOLIC || antennaType === ANTENNA_TYPES.YAGI) && (
-              <div>
-                <div className="flex justify-between mb-1">
-                  <label className="text-sm font-medium text-slate-300">Aperture Size / Directivity</label>
-                  <span className="text-sm text-blue-400">{aperture}</span>
+            {/* Dynamic Parameter: Aperture */}
+            {(antennaType === ANTENNA_TYPES.PARABOLIC || antennaType === ANTENNA_TYPES.YAGI || antennaType === ANTENNA_TYPES.HORN) && (
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <label className="text-sm font-medium text-slate-300">Aperture Size / Gain</label>
+                  <span className="text-sm font-mono text-sky-400 bg-sky-400/10 px-2 py-0.5 rounded">{aperture}</span>
                 </div>
                 <input 
                   type="range" min="1" max="15" step="0.5"
                   value={aperture} 
                   onChange={(e) => setAperture(Number(e.target.value))}
-                  className="w-full"
+                  className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-sky-500"
                 />
               </div>
             )}
 
-            {/* Parameter: Array Elements */}
+            {/* Dynamic Parameter: Elements */}
             {antennaType === ANTENNA_TYPES.PHASED_ARRAY && (
-              <div>
-                <div className="flex justify-between mb-1">
-                  <label className="text-sm font-medium text-slate-300">Number of Elements (N)</label>
-                  <span className="text-sm text-blue-400">{elements}</span>
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <label className="text-sm font-medium text-slate-300">Array Elements (N)</label>
+                  <span className="text-sm font-mono text-sky-400 bg-sky-400/10 px-2 py-0.5 rounded">{elements}</span>
                 </div>
                 <input 
                   type="range" min="2" max="32" step="1"
                   value={elements} 
                   onChange={(e) => setElements(Number(e.target.value))}
-                  className="w-full"
+                  className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-sky-500"
                 />
-                <p className="text-xs text-slate-400 mt-1">More elements create a narrower main beam and more sidelobes.</p>
               </div>
             )}
+          </section>
 
-            <div className="pt-4 border-t border-slate-700">
-              <button 
-                onClick={handleDownloadCSV}
-                className="w-full bg-slate-700 hover:bg-slate-600 text-white font-semibold py-2 px-4 rounded border border-slate-500 transition-colors"
-              >
-                Download CSV Pattern
-              </button>
-            </div>
-          </div>
+          <hr className="border-slate-800" />
 
-          {/* Visualization Canvas */}
-          <div className="lg:col-span-2 bg-slate-800 p-6 rounded-lg shadow-lg flex flex-col items-center justify-center">
-            <div className="relative">
-              <canvas 
-                ref={canvasRef} 
-                width={600} 
-                height={600} 
-                className="bg-slate-900 rounded-full shadow-inner border border-slate-700 max-w-full h-auto"
-              />
-              {/* Overlay Crosshairs */}
-              <div className="absolute top-1/2 left-0 w-full h-[1px] bg-slate-700/50 pointer-events-none"></div>
-              <div className="absolute left-1/2 top-0 w-[1px] h-full bg-slate-700/50 pointer-events-none"></div>
-            </div>
-            
-            {/* Info Panel under the canvas */}
-            <div className="mt-6 w-full p-4 bg-slate-900 rounded border border-slate-700">
-              <h3 className="text-lg font-semibold text-blue-300 mb-2">{antennaType} Info</h3>
-              <p className="text-sm text-slate-300 leading-relaxed">
-                {antennaType === ANTENNA_TYPES.ISOTROPIC && "The Isotropic radiator is a theoretical point source of electromagnetic waves that radiates the same intensity of radiation in all directions. It has no lobes and a constant gain of 1."}
-                {antennaType === ANTENNA_TYPES.PARABOLIC && "A parabolic reflector creates a highly directional 'pencil beam'. Notice the large main lobe and smaller sidelobes. As you increase the aperture size, the main beam becomes narrower (higher resolution). The sweep represents physical gimbals moving the dish."}
-                {antennaType === ANTENNA_TYPES.PHASED_ARRAY && "Phased arrays steer the beam electronically by shifting the phase of the signal emitted by individual stationary elements. As you increase element count (N), the beam narrows. When sweeping, no physical movement occurs; only the phase calculations change."}
-                {antennaType === ANTENNA_TYPES.YAGI && "Commonly used for TV antennas and VHF/UHF radar, the Yagi-Uda features an end-fire pattern. It has a primary forward lobe and minimal backlobes, achieved through parasitic directors and reflectors."}
+          {/* Theory / Description */}
+          <section>
+            <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-3">Antenna Theory</h2>
+            <div className="bg-slate-950 p-4 rounded-xl border border-slate-800/50 shadow-inner">
+              <h3 className="text-base font-semibold text-sky-300 mb-2">{antennaType}</h3>
+              <p className="text-sm text-slate-400 leading-relaxed">
+                {getAntennaDescription()}
               </p>
             </div>
+          </section>
+
+          {/* Export Button - Adjusted to be an inline, right-aligned utility button */}
+          <div className="mt-auto pt-4 flex justify-start">
+            <button 
+              onClick={handleDownloadCSV}
+              className="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold py-2 px-4 rounded-lg transition-colors border border-slate-700"
+              title="Download CSV pattern data"
+            >
+              <svg className="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+              Export Data
+            </button>
           </div>
 
         </div>
       </div>
+
+      {/* RIGHT PANEL: Canvas Animation Container */}
+      <div 
+        className="flex-1 flex items-center justify-center bg-slate-950 p-8 min-w-0" 
+        style={{ backgroundImage: 'radial-gradient(circle at center, #0f172a 0%, #020617 100%)' }}
+      >
+        {/* The canvas has a fixed internal resolution (1000x1000). 
+          CSS handles scaling it down to fit the container while maintaining a perfect square.
+        */}
+        <canvas 
+          ref={canvasRef} 
+          width={1000} 
+          height={1000} 
+          className="w-full max-w-[850px] aspect-square object-contain drop-shadow-[0_0_15px_rgba(14,165,233,0.2)]"
+        />
+      </div>
+
     </div>
   );
 };
