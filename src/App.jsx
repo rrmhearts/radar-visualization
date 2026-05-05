@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import './App.css'; // Import the new standard CSS file
+import './App.css'; 
 
 const ANTENNA_TYPES = {
   ISOTROPIC: 'Isotropic',
@@ -17,6 +17,7 @@ const RadarSimulator = () => {
   const [antennaType, setAntennaType] = useState(ANTENNA_TYPES.PARABOLIC);
   const [aperture, setAperture] = useState(6);
   const [elements, setElements] = useState(8);
+  const [spacing, setSpacing] = useState(0.5); // Spacing 'd' in wavelengths
   const [scanAngle, setScanAngle] = useState(0);
   const [isSweeping, setIsSweeping] = useState(false);
 
@@ -54,8 +55,8 @@ const RadarSimulator = () => {
     } 
     
     if (antennaType === ANTENNA_TYPES.PHASED_ARRAY) {
-      // Array factor calculation
-      const d = 0.5; // Element spacing in wavelengths (standard lambda/2)
+      // Element spacing in wavelengths (standard lambda/2)
+      const d = spacing; 
       // Electronic phase shift required to steer to scanAngle
       const phaseShift = -2 * Math.PI * d * Math.sin(thetaScan); 
       const psi = 2 * Math.PI * d * Math.sin(theta) + phaseShift;
@@ -65,12 +66,11 @@ const RadarSimulator = () => {
     }
 
     if (antennaType === ANTENNA_TYPES.YAGI) {
-       // Simplified directional end-fire pattern
        const dir = Math.cos(theta - thetaScan);
        return dir > 0 ? Math.pow(dir, aperture) * elFactor : 0.03 * elFactor;
     }
     return 0;
-  }, [antennaType, aperture, elements, scanAngle]);
+  }, [antennaType, aperture, elements, spacing, scanAngle]);
 
   // Drawing the Canvas
   const drawRadar = useCallback(() => {
@@ -103,7 +103,7 @@ const RadarSimulator = () => {
     // Crosshairs and Angle Lines
     ctx.strokeStyle = '#334155'; // slate-700
     ctx.fillStyle = '#64748b'; // slate-500
-    ctx.font = '20px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+    ctx.font = '20px ui-monospace, SFMono-Regular, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     
@@ -186,7 +186,6 @@ const RadarSimulator = () => {
         csvContent += `${az},${el},${gain.toFixed(4)}\n`;
       }
     }
-    
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
@@ -198,12 +197,24 @@ const RadarSimulator = () => {
 
   const getAntennaDescription = () => {
     switch(antennaType) {
-      case ANTENNA_TYPES.ISOTROPIC: return "A theoretical point source that radiates energy equally in all directions. Gain is constant at 1.0.";
+      case ANTENNA_TYPES.ISOTROPIC: return "A theoretical point source radiating equally in all directions.";
       case ANTENNA_TYPES.DIPOLE: return "Produces a classic 'figure-eight' pattern in the azimuth plane. It has two main lobes and zero radiation directly off the ends of the wire.";
-      case ANTENNA_TYPES.HORN: return "Commonly used as a feed horn for larger dishes. Flares out to create a highly directive beam with minimal sidelobe interference.";
-      case ANTENNA_TYPES.PARABOLIC: return "Uses a dish to focus energy. Generates a sharp 'pencil beam' but naturally produces sidelobes. Increasing aperture narrows the main beam.";
-      case ANTENNA_TYPES.PHASED_ARRAY: return "Steers the beam electronically using interference patterns from multiple elements (N). Beam width and sidelobes change rapidly as N adjusts.";
-      case ANTENNA_TYPES.YAGI: return "A directional antenna using reflectors and directors to create a single primary forward lobe.";
+      case ANTENNA_TYPES.HORN: return "Highly directive beam with minimal sidelobe interference.";
+      case ANTENNA_TYPES.PARABOLIC: return "Uses a dish to focus energy. Generates a sharp main beam with natural sidelobes. Increasing aperture narrows the main beam.";
+      case ANTENNA_TYPES.PHASED_ARRAY: return "Steers the beam electronically using interference patterns from multiple elements (N). Beam width and sidelobes change rapidly as N adjusts. Watch out for grating lobes when d > 0.5λ!";
+      case ANTENNA_TYPES.YAGI: return "A directional antenna using reflectors to create a single primary forward lobe.";
+      default: return "";
+    }
+  };
+
+  const getAntennaEquation = () => {
+    switch(antennaType) {
+      case ANTENNA_TYPES.ISOTROPIC: return "G(θ) = 1";
+      case ANTENNA_TYPES.DIPOLE: return "G(θ) = | cos(π/2 cos θ) / sin θ |";
+      case ANTENNA_TYPES.HORN: return "G(θ) ≈ exp(-θ² / 2σ²)";
+      case ANTENNA_TYPES.PARABOLIC: return "G(θ) ≈ | sin(π·a·sin θ) / (π·a·sin θ) |";
+      case ANTENNA_TYPES.PHASED_ARRAY: return "AF = | sin(N·ψ/2) / (N·sin(ψ/2)) |";
+      case ANTENNA_TYPES.YAGI: return "G(θ) ≈ cosᵃ(θ)";
       default: return "";
     }
   };
@@ -223,10 +234,7 @@ const RadarSimulator = () => {
             
             <div className="input-row">
               <label>Antenna Type</label>
-              <select 
-                value={antennaType}
-                onChange={(e) => setAntennaType(e.target.value)}
-              >
+              <select value={antennaType} onChange={(e) => setAntennaType(e.target.value)}>
                 {Object.values(ANTENNA_TYPES).map(type => (
                   <option key={type} value={type}>{type}</option>
                 ))}
@@ -268,18 +276,32 @@ const RadarSimulator = () => {
             )}
 
             {antennaType === ANTENNA_TYPES.PHASED_ARRAY && (
-              <div className="input-row">
-                <div className="label-flex">
-                  <label>Array Elements (N)</label>
-                  <span className="badge badge-sky">{elements}</span>
+              <>
+                <div className="input-row">
+                  <div className="label-flex">
+                    <label>Array Elements (N)</label>
+                    <span className="badge badge-sky">{elements}</span>
+                  </div>
+                  <input 
+                    type="range" min="2" max="32" step="1"
+                    value={elements} 
+                    onChange={(e) => setElements(Number(e.target.value))}
+                    className="slider slider-sky"
+                  />
                 </div>
-                <input 
-                  type="range" min="2" max="32" step="1"
-                  value={elements} 
-                  onChange={(e) => setElements(Number(e.target.value))}
-                  className="slider slider-sky"
-                />
-              </div>
+                <div className="input-row">
+                  <div className="label-flex">
+                    <label>Element Spacing (d)</label>
+                    <span className="badge badge-sky">{spacing.toFixed(2)}λ</span>
+                  </div>
+                  <input 
+                    type="range" min="0.1" max="2.0" step="0.05"
+                    value={spacing} 
+                    onChange={(e) => setSpacing(Number(e.target.value))}
+                    className="slider slider-sky"
+                  />
+                </div>
+              </>
             )}
           </section>
 
@@ -290,6 +312,9 @@ const RadarSimulator = () => {
             <div className="theory-card">
               <h3>{antennaType}</h3>
               <p>{getAntennaDescription()}</p>
+              <div className="equation-box">
+                <code>{getAntennaEquation()}</code>
+              </div>
             </div>
           </section>
 
