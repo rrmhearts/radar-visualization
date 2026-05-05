@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import './App.css'; // Import the new standard CSS file
 
 const ANTENNA_TYPES = {
   ISOTROPIC: 'Isotropic',
@@ -55,7 +56,8 @@ const RadarSimulator = () => {
     if (antennaType === ANTENNA_TYPES.PHASED_ARRAY) {
       // Array factor calculation
       const d = 0.5; // Element spacing in wavelengths (standard lambda/2)
-      // Electronic phase shift required to steer to scanAngle      const phaseShift = -2 * Math.PI * d * Math.sin(thetaScan); 
+      // Electronic phase shift required to steer to scanAngle
+      const phaseShift = -2 * Math.PI * d * Math.sin(thetaScan); 
       const psi = 2 * Math.PI * d * Math.sin(theta) + phaseShift;
       if (Math.abs(psi) < 0.001) return 1.0 * elFactor;
       const arrayFactor = Math.abs(Math.sin((elements * psi) / 2) / (elements * Math.sin(psi / 2)));
@@ -207,28 +209,21 @@ const RadarSimulator = () => {
   };
 
   return (
-    <div className="flex flex-row h-screen w-full bg-slate-950 text-slate-200 font-sans overflow-hidden">
-      
+    <div className="radar-app">
       {/* LEFT PANEL: Controls & Description */}
-      <div className="w-96 flex-shrink-0 bg-slate-900 border-r border-slate-800 flex flex-col z-10 h-full overflow-y-auto">
-        
-        {/* Header */}
-        <div className="p-6 pb-4 border-b border-slate-800/50">
-          <h1 className="text-2xl font-bold text-sky-400 tracking-tight">Radar Visualizer</h1>
-          <p className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-semibold">Antenna Patterns & Physics</p>
+      <div className="sidebar">
+        <div className="sidebar-header">
+          <h1>Radar Visualizer</h1>
+          <p>Antenna Patterns & Physics</p>
         </div>
 
-        {/* Controls Body */}
-        <div className="p-6 flex-1 flex flex-col gap-8">
-          
-          <section className="space-y-6">
-            <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest">Configuration</h2>
+        <div className="sidebar-content">
+          <section className="control-group">
+            <h2>Configuration</h2>
             
-            {/* Dropdown */}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-slate-300">Antenna Type</label>
+            <div className="input-row">
+              <label>Antenna Type</label>
               <select 
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-sm text-slate-200 focus:ring-2 focus:ring-sky-500 outline-none transition-shadow"
                 value={antennaType}
                 onChange={(e) => setAntennaType(e.target.value)}
               >
@@ -238,109 +233,85 @@ const RadarSimulator = () => {
               </select>
             </div>
 
-            {/* Sweep Control */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center">
-                <label className="text-sm font-medium text-slate-300">Beam Azimuth</label>
-                <span className="text-sm font-mono text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded">{scanAngle}°</span>
+            <div className="input-row">
+              <div className="label-flex">
+                <label>Beam Azimuth</label>
+                <span className="badge badge-emerald">{scanAngle}°</span>
               </div>
               <input 
                 type="range" min="0" max="359" 
                 value={scanAngle} 
                 onChange={(e) => { setScanAngle(Number(e.target.value)); setIsSweeping(false); }}
-                className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                className="slider slider-emerald"
               />
-              <div className="pt-2">
-                <button 
-                  onClick={() => setIsSweeping(!isSweeping)}
-                  className={`w-full py-2 rounded-lg text-sm font-bold transition-all ${
-                    isSweeping 
-                      ? 'bg-slate-800 text-rose-400 hover:bg-slate-700 border border-rose-500/30' 
-                      : 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-lg shadow-emerald-900/20'
-                  }`}
-                >
-                  {isSweeping ? 'Pause Rotation' : 'Start Auto-Sweep'}
-                </button>
-              </div>
+              <button 
+                onClick={() => setIsSweeping(!isSweeping)}
+                className={`btn ${isSweeping ? 'btn-danger' : 'btn-success'}`}
+              >
+                {isSweeping ? 'Pause Rotation' : 'Start Auto-Sweep'}
+              </button>
             </div>
 
-            {/* Dynamic Parameter: Aperture */}
             {(antennaType === ANTENNA_TYPES.PARABOLIC || antennaType === ANTENNA_TYPES.YAGI || antennaType === ANTENNA_TYPES.HORN) && (
-              <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <label className="text-sm font-medium text-slate-300">Aperture Size / Gain</label>
-                  <span className="text-sm font-mono text-sky-400 bg-sky-400/10 px-2 py-0.5 rounded">{aperture}</span>
+              <div className="input-row">
+                <div className="label-flex">
+                  <label>Aperture Size / Gain</label>
+                  <span className="badge badge-sky">{aperture}</span>
                 </div>
                 <input 
                   type="range" min="1" max="15" step="0.5"
                   value={aperture} 
                   onChange={(e) => setAperture(Number(e.target.value))}
-                  className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-sky-500"
+                  className="slider slider-sky"
                 />
               </div>
             )}
 
-            {/* Dynamic Parameter: Elements */}
             {antennaType === ANTENNA_TYPES.PHASED_ARRAY && (
-              <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <label className="text-sm font-medium text-slate-300">Array Elements (N)</label>
-                  <span className="text-sm font-mono text-sky-400 bg-sky-400/10 px-2 py-0.5 rounded">{elements}</span>
+              <div className="input-row">
+                <div className="label-flex">
+                  <label>Array Elements (N)</label>
+                  <span className="badge badge-sky">{elements}</span>
                 </div>
                 <input 
                   type="range" min="2" max="32" step="1"
                   value={elements} 
                   onChange={(e) => setElements(Number(e.target.value))}
-                  className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-sky-500"
+                  className="slider slider-sky"
                 />
               </div>
             )}
           </section>
 
-          <hr className="border-slate-800" />
+          <hr className="divider" />
 
-          {/* Theory / Description */}
-          <section>
-            <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-3">Antenna Theory</h2>
-            <div className="bg-slate-950 p-4 rounded-xl border border-slate-800/50 shadow-inner">
-              <h3 className="text-base font-semibold text-sky-300 mb-2">{antennaType}</h3>
-              <p className="text-sm text-slate-400 leading-relaxed">
-                {getAntennaDescription()}
-              </p>
+          <section className="theory-section">
+            <h2>Antenna Theory</h2>
+            <div className="theory-card">
+              <h3>{antennaType}</h3>
+              <p>{getAntennaDescription()}</p>
             </div>
           </section>
 
-          {/* Export Button - Adjusted to be an inline, right-aligned utility button */}
-          <div className="mt-auto pt-4 flex justify-start">
-            <button 
-              onClick={handleDownloadCSV}
-              className="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold py-2 px-4 rounded-lg transition-colors border border-slate-700"
-              title="Download CSV pattern data"
-            >
-              <svg className="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+          <div className="export-container">
+            <button className="btn-export" onClick={handleDownloadCSV} title="Download CSV pattern data">
+              <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+              </svg>
               Export Data
             </button>
           </div>
-
         </div>
       </div>
 
       {/* RIGHT PANEL: Canvas Animation Container */}
-      <div 
-        className="flex-1 flex items-center justify-center bg-slate-950 p-8 min-w-0" 
-        style={{ backgroundImage: 'radial-gradient(circle at center, #0f172a 0%, #020617 100%)' }}
-      >
-        {/* The canvas has a fixed internal resolution (1000x1000). 
-          CSS handles scaling it down to fit the container while maintaining a perfect square.
-        */}
+      <div className="canvas-container">
         <canvas 
           ref={canvasRef} 
           width={1000} 
           height={1000} 
-          className="w-full max-w-[850px] aspect-square object-contain drop-shadow-[0_0_15px_rgba(14,165,233,0.2)]"
         />
       </div>
-
     </div>
   );
 };
