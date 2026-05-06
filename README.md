@@ -28,6 +28,8 @@ This project is built using standard React and pure CSS. It requires no heavy ex
 3. **View the Application:**
    Open your browser and navigate to `http://localhost:5173` (or the port specified by Vite).
 
+<p align="center"><img src="./demo.png" width="700"></p>
+
 ---
 
 ## 📡 Tutorial: Understanding Antenna Radiation Patterns
